@@ -1,0 +1,1113 @@
+---
+title: "Meta-análisis multinivel bayesiano de cambios pre–post"
+author: "Álvarez-Barbosa, F."
+date: '2026-02-15'
+Modelo usado: Bayesian multilevel meta-analysis of within-group pre–post change (random-effects)
+---
+
+
+### Load libraries
+
+```{r, message=FALSE, error=FALSE, warning=FALSE, results='hide'}
+library(tidyverse)
+library(tidybayes)
+library(brms)
+library(readxl)
+library(ggthemes)
+library(ggsci)
+library(cowplot)
+library(MBNMAdose)
+library(kableExtra)
+library(ggdist)
+library(patchwork)
+library(ggmcmc)
+library(ggridges)
+library(modelr)
+library(marginaleffects)
+library(dplyr)
+library(ggplot2)
+library(loo)
+
+```
+
+
+### Import the dataset
+
+```{r}
+pain <- read_xlsx(path = "C:/Users/jlceballos/OneDrive - Universidad Loyola Andalucía/Escritorio/OA PAPERS/NETWORK META OA/Multilevel analysis/Pain (1).xlsx", col_names = TRUE, na = "")
+
+gait <- read_xlsx(path = "C:/Users/jlceballos/OneDrive - Universidad Loyola Andalucía/Escritorio/OA PAPERS/NETWORK META OA/Multilevel analysis/Gait speed.xlsx", col_names = TRUE, na = "")
+
+stiffness <- read_xlsx(path ="C:/Users/jlceballos/OneDrive - Universidad Loyola Andalucía/Escritorio/OA PAPERS/NETWORK META OA/Multilevel analysis/Stiffness.xlsx", col_names = TRUE, na = "")
+```
+
+### GAIT
+```{r}
+
+r <- 0.5  # correlación pre-post (hacer sensibilidad luego con 0,3 y 0,7)
+
+
+gait <- gait %>%
+  mutate(
+    presd_ms = as.numeric(presd_ms),
+    postsd_ms = as.numeric(postsd_ms),
+    premean_ms = as.numeric(Premean_ms),
+    postmean_ms = as.numeric(Postmean_ms),
+    postn = as.numeric(postn),
+    pren = as.numeric(pren))
+
+
+gait <- gait %>%
+  mutate(
+    n = dplyr::coalesce(postn, pren),
+    y = postmean_ms - premean_ms,
+    sd_change = sqrt(presd_ms^2 + postsd_ms^2 - 2*r*presd_ms*postsd_ms),
+    se_y = sd_change / sqrt(n)
+  )
+
+
+# LEVEL 1 GAIT
+gait$level1 <- factor(gait$level1)
+
+fit_lvl1_gait <- brm(
+  y | se(se_y) ~ 0 + level1 + (1 | studyID),
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+pred_lvl1_gait <- avg_predictions(
+  fit_lvl1_gait,
+  newdata = datagrid(level1 = levels(gait$level1)),
+  by = "level1",
+  re_formula = NULL
+)
+
+ print(
+  pred_lvl1_gait %>%
+    as.data.frame() %>%
+    select(level1, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3)))
+)
+
+
+# comparaciones entre intervenciones
+
+comparisons(
+  fit_lvl1_gait,
+  variables = "level1",
+  newdata = datagrid(level1 = levels(gait$level1)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  group_by(contrast) %>%
+  summarise(
+    estimate = mean(estimate),
+    conf.low = mean(conf.low),
+    conf.high = mean(conf.high),
+    .groups = "drop"
+  )
+
+#la actividad física mejora la velocidad de la marcha aproximadamente 0.05 m/s más que el control, con alta probabilidad de que el efecto verdadero esté entre 0.04 y 0.06 m/s.
+
+#---------------------------
+# LEVEL 2 GAIT
+#---------------------------
+
+gait$level2 <- relevel(factor(gait$level2), ref = "treatment as usual")
+
+fit_lvl2_gait <- brm(
+  y | se(se_y) ~ 0 + level2 + (1 | studyID),
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+pred_lvl2_gait <- avg_predictions(
+  fit_lvl2_gait,
+  newdata = datagrid(level2 = levels(gait$level2)),
+  by = "level2",
+  re_formula = NULL
+)
+
+# tabla (una fila por level2)
+print(
+  pred_lvl2_gait %>%
+    as.data.frame() %>%
+    select(level2, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3))) %>%
+    arrange(desc(estimate))
+)
+
+# comparaciones vs treatment as usual
+
+comparisons(
+  fit_lvl2_gait,
+  variables = "level2",
+  newdata = datagrid(level2 = levels(gait$level2)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high)
+
+
+
+#---------------------------
+# LEVEL 3 GAIT
+#---------------------------
+gait$level3 <- relevel(factor(gait$level3), ref = "treatment as usual")
+
+fit_lvl3_gait <- brm(
+  y | se(se_y) ~ 0 + level3 + (1 | studyID),
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+pred_lvl3_gait <- avg_predictions(
+  fit_lvl3_gait,
+  newdata = datagrid(level3 = levels(gait$level3)),
+  by = "level3",
+  re_formula = NULL
+)
+
+# tabla (una fila por level2)
+print(
+  pred_lvl3_gait %>%
+    as.data.frame() %>%
+    select(level3, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3))) %>%
+    arrange(desc(estimate))
+)
+
+# comparaciones vs treatment as usual
+
+comparisons(
+  fit_lvl3_gait,
+  variables = "level3",
+  newdata = datagrid(level3 = levels(gait$level3)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high)
+
+```
+
+### PAIN
+```{r}
+
+r <- 0.5  # correlación pre-post (hacer sensibilidad luego con 0,3 y 0,7)
+
+
+pain <- pain %>%
+  mutate(
+    presd = as.numeric(presd),
+    postsd = as.numeric(postsd),
+    premean = as.numeric(premean),
+    postmean = as.numeric(postmean),
+    postn = as.numeric(postn),
+    pren = as.numeric(pren))
+
+
+pain <- pain %>%
+  mutate(
+    n = dplyr::coalesce(postn, pren),
+    y = postmean - premean,
+    sd_change = sqrt(presd^2 + postsd^2 - 2*r*presd*postsd),
+    se_y = sd_change / sqrt(n)
+  )
+
+
+# LEVEL 1 PAIN
+pain$level1 <- factor(pain$level1)
+
+fit_lvl1_pain <- brm(
+  y | se(se_y) ~ 0 + level1 + (1 | studyID),
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+pred_lvl1_pain <- avg_predictions(
+  fit_lvl1_pain,
+  newdata = datagrid(level1 = levels(pain$level1)),
+  by = "level1",
+  re_formula = NULL
+)
+
+print(
+  pred_lvl1_pain %>%
+    as.data.frame() %>%
+    select(level1, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3)))
+)
+
+
+# comparaciones entre intervenciones
+
+comparisons(
+  fit_lvl1_pain,
+  variables = "level1",
+  newdata = datagrid(level1 = levels(pain$level1)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  group_by(contrast) %>%
+  summarise(
+    estimate = mean(estimate),
+    conf.low = mean(conf.low),
+    conf.high = mean(conf.high),
+    .groups = "drop"
+  )
+
+#la actividad física mejora la velocidad de la marcha aproximadamente 0.05 m/s más que el control, con alta probabilidad de que el efecto verdadero esté entre 0.04 y 0.06 m/s.
+
+#---------------------------
+# LEVEL 2 PAIN
+#---------------------------
+
+pain$level2 <- relevel(factor(pain$level2), ref = "treatment as usual")
+
+fit_lvl2_pain <- brm(
+  y | se(se_y) ~ 0 + level2 + (1 | studyID),
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+pred_lvl2_pain <- avg_predictions(
+  fit_lvl2_pain,
+  newdata = datagrid(level2 = levels(pain$level2)),
+  by = "level2",
+  re_formula = NULL
+)
+
+# tabla (una fila por level2)
+print(
+  pred_lvl2_pain %>%
+    as.data.frame() %>%
+    select(level2, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3))) %>%
+    arrange(desc(estimate))
+)
+
+# comparaciones vs treatment as usual
+
+comparisons(
+  fit_lvl2_pain,
+  variables = "level2",
+  newdata = datagrid(level2 = levels(pain$level2)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high)
+
+
+
+#---------------------------
+# LEVEL 3 PAIN
+#---------------------------
+pain$level3 <- relevel(factor(pain$level3), ref = "treatment as usual")
+
+fit_lvl3_pain <- brm(
+  y | se(se_y) ~ 0 + level3 + (1 | studyID),
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+pred_lvl3_pain <- avg_predictions(
+  fit_lvl3_pain,
+  newdata = datagrid(level3 = levels(pain$level3)),
+  by = "level3",
+  re_formula = NULL
+)
+
+# tabla (una fila por level2)
+print(
+  pred_lvl3_pain %>%
+    as.data.frame() %>%
+    select(level3, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3))) %>%
+    arrange(desc(estimate))
+)
+
+# comparaciones vs treatment as usual
+
+comparisons(
+  fit_lvl3_pain,
+  variables = "level3",
+  newdata = datagrid(level3 = levels(pain$level3)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high)
+
+```
+
+### STIFFNESS
+```{r}
+
+r <- 0.5  # correlación pre-post (hacer sensibilidad luego con 0,3 y 0,7)
+
+
+stiffness <- stiffness %>%
+  mutate(
+    presd = as.numeric(presd),
+    postsd = as.numeric(postsd),
+    premean = as.numeric(premean),
+    postmean = as.numeric(postmean),
+    postn = as.numeric(postn),
+    pren = as.numeric(pren))
+
+
+stiffness <- stiffness %>%
+  mutate(
+    n = dplyr::coalesce(postn, pren),
+    y = postmean - premean,
+    sd_change = sqrt(presd^2 + postsd^2 - 2*r*presd*postsd),
+    se_y = sd_change / sqrt(n)
+  )
+
+
+# LEVEL 1 GAIT
+stiffness$level1 <- factor(stiffness$level1)
+
+fit_lvl1_stiffness <- brm(
+  y | se(se_y) ~ 0 + level1 + (1 | studyID),
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+pred_lvl1_stiffness <- avg_predictions(
+  fit_lvl1_stiffness,
+  newdata = datagrid(level1 = levels(stiffness$level1)),
+  by = "level1",
+  re_formula = NULL
+)
+
+print(
+  pred_lvl1_stiffness %>%
+    as.data.frame() %>%
+    select(level1, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3)))
+)
+
+
+# comparaciones entre intervenciones
+
+comparisons(
+  fit_lvl1_stiffness,
+  variables = "level1",
+  newdata = datagrid(level1 = levels(stiffness$level1)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  group_by(contrast) %>%
+  summarise(
+    estimate = mean(estimate),
+    conf.low = mean(conf.low),
+    conf.high = mean(conf.high),
+    .groups = "drop"
+  )
+
+#la actividad física mejora la velocidad de la marcha aproximadamente 0.05 m/s más que el control, con alta probabilidad de que el efecto verdadero esté entre 0.04 y 0.06 m/s.
+
+#---------------------------
+# LEVEL 2 STIFFNESS
+#---------------------------
+
+stiffness$level2 <- relevel(factor(stiffness$level2), ref = "treatment as usual")
+
+fit_lvl2_stiffness <- brm(
+  y | se(se_y) ~ 0 + level2 + (1 | studyID),
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+pred_lvl2_stiffness <- avg_predictions(
+  fit_lvl2_stiffness,
+  newdata = datagrid(level2 = levels(stiffness$level2)),
+  by = "level2",
+  re_formula = NULL
+)
+
+# tabla (una fila por level2)
+print(
+  pred_lvl2_stiffness %>%
+    as.data.frame() %>%
+    select(level2, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3))) %>%
+    arrange(desc(estimate))
+)
+
+# comparaciones vs treatment as usual
+
+comparisons(
+  fit_lvl2_stiffness,
+  variables = "level2",
+  newdata = datagrid(level2 = levels(stiffness$level2)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high)
+
+
+
+#---------------------------
+# LEVEL 3 STIFFNESS
+#---------------------------
+stiffness$level3 <- relevel(factor(stiffness$level3), ref = "treatment as usual")
+
+fit_lvl3_stiffness <- brm(
+  y | se(se_y) ~ 0 + level3 + (1 | studyID),
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+pred_lvl3_stiffness <- avg_predictions(
+  fit_lvl3_stiffness,
+  newdata = datagrid(level3 = levels(stiffness$level3)),
+  by = "level3",
+  re_formula = NULL
+)
+
+# tabla (una fila por level2)
+print(
+  pred_lvl3_stiffness %>%
+    as.data.frame() %>%
+    select(level3, estimate, conf.low, conf.high) %>%
+    mutate(across(where(is.numeric), ~round(.x, 3))) %>%
+    arrange(desc(estimate))
+)
+
+# comparaciones vs treatment as usual
+
+comparisons(
+  fit_lvl3_stiffness,
+  variables = "level3",
+  newdata = datagrid(level3 = levels(stiffness$level3)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high)
+
+```
+
+
+### Plots GAIT
+
+```{r}
+
+#---------------------------
+# GAIT - PRE-POST
+#---------------------------
+
+# ---- Renombrar tratamientos como tú quieras ----
+labels_custom <- c(
+  "aerobic training" = "Aerobic training",
+  "body mind"  = "Mind body exercise",
+  "resistance training" = "Resistance training",
+  "stretching" = "Stretching training",
+  "treatment as usual" = "Treatment as usual",
+  "health education" = "Health Education",
+  "multicomponent training" = "Multicomponent training"
+)
+
+pred_lvl2_df_gait <- pred_lvl2_gait %>%
+  as.data.frame() %>%
+  distinct(level2, estimate, conf.low, conf.high) %>%
+  mutate(
+    sig = ifelse(conf.low > 0 | conf.high < 0,
+                 "Significant", "Not significant"),
+    lab = sprintf("%.3f [%.3f, %.3f]", estimate, conf.low, conf.high),
+    level2_label = recode(level2, !!!labels_custom),
+    level2_label = reorder(level2_label, estimate)
+  )
+
+mcid <- 0.1  # umbral de significación clínica
+
+p_lvl2_marginal_gait <- ggplot(pred_lvl2_df_gait,
+                             aes(x = estimate,
+                                 y = level2_label)) +
+  # Línea clínica al fondo
+  geom_vline(xintercept = mcid,
+             linetype = "dashed",
+             linewidth = 0.5,
+             color = "red") +
+  # Línea de no efecto
+  geom_vline(xintercept = 0,
+             linetype = "dashed",
+             linewidth = 0.8) +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.2,
+                 linewidth = 1) +
+  geom_point(size = 3,
+             shape = 21,
+             fill = "white",
+             stroke = 1.2) +
+  geom_text(aes(label = lab),
+            nudge_y = 0.25,
+            size = 4) +
+  coord_cartesian(xlim = c(-0.10, 0.20)) +
+  labs(
+    x = "Change in gait speed (m/s) at treatment level",
+    y = NULL,) +
+  theme_classic(base_size = 14)
+
+
+ggsave(
+  filename = "p_lvl2_gait.png",
+  plot = p_lvl2_marginal_gait,
+  width = 9,
+  height = 5,
+  dpi = 300
+)
+
+
+#---------------------------
+# GAIT - COMPARACIONES
+#---------------------------
+
+# 1) Comparaciones vs TAU
+cmp_lvl2_df_gait <- comparisons(
+  fit_lvl2_gait,
+  variables = "level2",
+  newdata = datagrid(level2 = levels(gait$level2)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high) %>%
+  mutate(
+    lab = sprintf("%.3f [%.3f, %.3f]", estimate, conf.low, conf.high)
+  )
+
+# 2) Extraer SOLO el tratamiento (lado izquierdo del contraste) y renombrar
+cmp_lvl2_df_gait <- cmp_lvl2_df_gait %>%
+  tidyr::separate(contrast, into = c("trt", "ref"), sep = " - ", remove = FALSE, fill = "right") %>%
+  mutate(
+    trt_label = dplyr::recode(trt, !!!labels_custom, .default = trt),
+    trt_label = reorder(trt_label, estimate)
+  )
+
+# 3) Plot (línea 0 al fondo)
+p_lvl2_vs_tau_gait <- ggplot(cmp_lvl2_df_gait, aes(x = estimate, y = trt_label)) +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.8) +  # fondo
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.2, linewidth = 1) +
+  geom_point(size = 3, shape = 21, fill = "white", stroke = 1.2) +
+  geom_text(aes(label = lab), nudge_y = 0.25, size = 4) +
+  coord_cartesian(xlim = c(-0.10, 0.20)) +
+  labs(
+    x = "Treatment effect vs treatment as usual (m/s)",
+    y = NULL,
+  ) +
+  theme_classic(base_size = 14)
+
+
+# 4) Guardar
+ggsave(
+  filename = "p_lvl2_vs_treatment as usual_gait.png",
+  plot = p_lvl2_vs_tau_gait,
+  width = 9,
+  height = 5,
+  dpi = 300
+)
+
+```
+
+
+### Plots PAIN
+
+```{r}
+
+#---------------------------
+# PAIN - PRE-POST
+#---------------------------
+# ---- Renombrar tratamientos como tú quieras ----
+labels_custom <- c(
+  "aerobic training" = "Aerobic training",
+  "body mind"  = "Mind body exercise",
+  "resistance training" = "Resistance training",
+  "stretching" = "Stretching training",
+  "treatment as usual" = "Treatment as usual",
+  "health education" = "Health Education",
+  "multicomponent training" = "Multicomponent training"
+)
+
+pred_lvl2_df_pain <- pred_lvl2_pain %>%
+  as.data.frame() %>%
+  distinct(level2, estimate, conf.low, conf.high) %>%
+  mutate(
+    sig = ifelse(conf.low > 0 | conf.high < 0,
+                 "Significant", "Not significant"),
+    lab = sprintf("%.3f [%.3f, %.3f]", estimate, conf.low, conf.high),
+    level2_label = recode(level2, !!!labels_custom),
+    level2_label = reorder(level2_label, estimate)
+  )
+
+mcid <- 0.2  # umbral de significación clínica
+
+p_lvl2_marginal_pain <- ggplot(pred_lvl2_df_pain,
+                             aes(x = estimate,
+                                 y = level2_label)) +
+  # Línea clínica al fondo
+  geom_vline(xintercept = mcid,
+             linetype = "dashed",
+             linewidth = 0.5,
+             color = "red") +
+  # Línea de no efecto
+  geom_vline(xintercept = 0,
+             linetype = "dashed",
+             linewidth = 0.8) +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.2,
+                 linewidth = 1) +
+  geom_point(size = 3,
+             shape = 21,
+             fill = "white",
+             stroke = 1.2) +
+  geom_text(aes(label = lab),
+            nudge_y = 0.25,
+            size = 4) +
+  coord_cartesian(xlim = c(-0.10, 0.20)) +
+  labs(
+    x = "Change in pain (unidad de medida) at treatment level",
+    y = NULL,) +
+  theme_classic(base_size = 14)
+
+
+ggsave(
+  filename = "p_lvl2_pain.png",
+  plot = p_lvl2_marginal_pain,
+  width = 9,
+  height = 5,
+  dpi = 300
+)
+
+
+#---------------------------
+# GAIT - COMPARACIONES
+#---------------------------
+
+# 1) Comparaciones vs TAU
+cmp_lvl2_df_pain <- comparisons(
+  fit_lvl2_pain,
+  variables = "level2",
+  newdata = datagrid(level2 = levels(pain$level2)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high) %>%
+  mutate(
+    lab = sprintf("%.3f [%.3f, %.3f]", estimate, conf.low, conf.high)
+  )
+
+# 2) Extraer SOLO el tratamiento (lado izquierdo del contraste) y renombrar
+cmp_lvl2_df_pain <- cmp_lvl2_df_pain %>%
+  tidyr::separate(contrast, into = c("trt", "ref"), sep = " - ", remove = FALSE, fill = "right") %>%
+  mutate(
+    trt_label = dplyr::recode(trt, !!!labels_custom, .default = trt),
+    trt_label = reorder(trt_label, estimate)
+  )
+
+# 3) Plot (línea 0 al fondo)
+p_lvl2_vs_tau_pain <- ggplot(cmp_lvl2_df_pain, aes(x = estimate, y = trt_label)) +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.8) +  # fondo
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.2, linewidth = 1) +
+  geom_point(size = 3, shape = 21, fill = "white", stroke = 1.2) +
+  geom_text(aes(label = lab), nudge_y = 0.25, size = 4) +
+  coord_cartesian(xlim = c(-0.10, 0.20)) +
+  labs(
+    x = "Treatment effect vs treatment as usual (unidad de medida)",
+    y = NULL,
+  ) +
+  theme_classic(base_size = 14)
+
+
+# 4) Guardar
+ggsave(
+  filename = "p_lvl2_vs_treatment as usual_pain.png",
+  plot = p_lvl2_vs_tau_pain,
+  width = 9,
+  height = 5,
+  dpi = 300
+)
+
+```
+
+
+
+### Plots STIFFNESS
+
+```{r}
+
+#---------------------------
+# GAIT - PRE-POST
+#---------------------------
+
+# ---- Renombrar tratamientos como tú quieras ----
+labels_custom <- c(
+  "aerobic training" = "Aerobic training",
+  "body mind"  = "Mind body exercise",
+  "resistance training" = "Resistance training",
+  "stretching" = "Stretching training",
+  "treatment as usual" = "Treatment as usual",
+  "health education" = "Health Education",
+  "multicomponent training" = "Multicomponent training"
+)
+
+pred_lvl2_df_stiffness <- pred_lvl2_stiffness %>%
+  as.data.frame() %>%
+  distinct(level2, estimate, conf.low, conf.high) %>%
+  mutate(
+    sig = ifelse(conf.low > 0 | conf.high < 0,
+                 "Significant", "Not significant"),
+    lab = sprintf("%.3f [%.3f, %.3f]", estimate, conf.low, conf.high),
+    level2_label = recode(level2, !!!labels_custom),
+    level2_label = reorder(level2_label, estimate)
+  )
+
+mcid <- 0.5  # umbral de significación clínica
+
+p_lvl2_marginal_stiffness <- ggplot(pred_lvl2_df_stiffness,
+                             aes(x = estimate,
+                                 y = level2_label)) +
+  # Línea clínica al fondo
+  geom_vline(xintercept = mcid,
+             linetype = "dashed",
+             linewidth = 0.5,
+             color = "red") +
+  # Línea de no efecto
+  geom_vline(xintercept = 0,
+             linetype = "dashed",
+             linewidth = 0.8) +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.2,
+                 linewidth = 1) +
+  geom_point(size = 3,
+             shape = 21,
+             fill = "white",
+             stroke = 1.2) +
+  geom_text(aes(label = lab),
+            nudge_y = 0.25,
+            size = 4) +
+  coord_cartesian(xlim = c(-0.10, 0.20)) +
+  labs(
+    x = "Change in stiffness (unidad de medida) at treatment level",
+    y = NULL,) +
+  theme_classic(base_size = 14)
+
+
+ggsave(
+  filename = "p_lvl2_stiffness.png",
+  plot = p_lvl2_marginal_stiffness,
+  width = 9,
+  height = 5,
+  dpi = 300
+)
+
+
+#---------------------------
+# GAIT - COMPARACIONES
+#---------------------------
+
+# 1) Comparaciones vs TAU
+cmp_lvl2_df_stiffness <- comparisons(
+  fit_lvl2_stiffness,
+  variables = "level2",
+  newdata = datagrid(level2 = levels(stiffness$level2)),
+  re_formula = NULL
+) %>%
+  as.data.frame() %>%
+  distinct(contrast, estimate, conf.low, conf.high) %>%
+  mutate(
+    lab = sprintf("%.3f [%.3f, %.3f]", estimate, conf.low, conf.high)
+  )
+
+# 2) Extraer SOLO el tratamiento (lado izquierdo del contraste) y renombrar
+cmp_lvl2_df_stiffness <- cmp_lvl2_df_stiffness %>%
+  tidyr::separate(contrast, into = c("trt", "ref"), sep = " - ", remove = FALSE, fill = "right") %>%
+  mutate(
+    trt_label = dplyr::recode(trt, !!!labels_custom, .default = trt),
+    trt_label = reorder(trt_label, estimate)
+  )
+
+# 3) Plot (línea 0 al fondo)
+p_lvl2_vs_tau_stiffness <- ggplot(cmp_lvl2_df_stiffness, aes(x = estimate, y = trt_label)) +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.8) +  # fondo
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.2, linewidth = 1) +
+  geom_point(size = 3, shape = 21, fill = "white", stroke = 1.2) +
+  geom_text(aes(label = lab), nudge_y = 0.25, size = 4) +
+  coord_cartesian(xlim = c(-0.10, 0.20)) +
+  labs(
+    x = "Treatment effect vs treatment as usual (unidad de medida)",
+    y = NULL,
+  ) +
+  theme_classic(base_size = 14)
+
+
+# 4) Guardar
+ggsave(
+  filename = "p_lvl2_vs_treatment as usual_stiffness.png",
+  plot = p_lvl2_vs_tau_stiffness,
+  width = 9,
+  height = 5,
+  dpi = 300
+)
+
+```
+
+
+### Comparar modelos FIT-GAIT
+
+```{r}
+
+#NIVEL 1
+
+#modelo fijo
+
+fit_lvl1_fixed <- brm(
+  y | se(se_y) ~ 0 + level1,
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl1_random <- brm(
+  y | se(se_y) ~ 0 + level1 + (1 | studyID),
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl1_fixed)
+loo_random <- loo(fit_lvl1_random)
+
+loo_compare(loo_fixed, loo_random)
+summary(fit_lvl1_random)
+
+
+
+#NIVEL 2
+#modelo fijo
+
+fit_lvl2_fixed <- brm(
+  y | se(se_y) ~ 0 + level2,
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl2_random <- brm(
+  y | se(se_y) ~ 0 + level2 + (1 | studyID),
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl2_fixed)
+loo_random <- loo(fit_lvl2_random)
+
+loo_compare(loo_fixed, loo_random)
+
+#NIVEL 3
+#modelo fijo
+
+fit_lvl3_fixed <- brm(
+  y | se(se_y) ~ 0 + level3,
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl3_random <- brm(
+  y | se(se_y) ~ 0 + level3 + (1 | studyID),
+  data = gait,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl3_fixed)
+loo_random <- loo(fit_lvl3_random)
+
+loo_compare(loo_fixed, loo_random)
+
+```
+
+### Comparar modelos FIT-PAIN
+
+```{r}
+
+#NIVEL 1
+
+#modelo fijo
+
+fit_lvl1_fixed <- brm(
+  y | se(se_y) ~ 0 + level1,
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl1_random <- brm(
+  y | se(se_y) ~ 0 + level1 + (1 | studyID),
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl1_fixed)
+loo_random <- loo(fit_lvl1_random)
+
+loo_compare(loo_fixed, loo_random)
+
+
+
+#NIVEL 2
+#modelo fijo
+
+fit_lvl2_fixed <- brm(
+  y | se(se_y) ~ 0 + level2,
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl2_random <- brm(
+  y | se(se_y) ~ 0 + level2 + (1 | studyID),
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl2_fixed)
+loo_random <- loo(fit_lvl2_random)
+
+loo_compare(loo_fixed, loo_random)
+
+#NIVEL 3
+#modelo fijo
+
+fit_lvl3_fixed <- brm(
+  y | se(se_y) ~ 0 + level3,
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl3_random <- brm(
+  y | se(se_y) ~ 0 + level3 + (1 | studyID),
+  data = pain,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl3_fixed)
+loo_random <- loo(fit_lvl3_random)
+
+loo_compare(loo_fixed, loo_random)
+
+```
+
+### Comparar modelos FIT-STIFFNESS
+
+```{r}
+
+#NIVEL 1
+
+#modelo fijo
+
+fit_lvl1_fixed <- brm(
+  y | se(se_y) ~ 0 + level1,
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl1_random <- brm(
+  y | se(se_y) ~ 0 + level1 + (1 | studyID),
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl1_fixed)
+loo_random <- loo(fit_lvl1_random)
+
+loo_compare(loo_fixed, loo_random)
+
+
+
+#NIVEL 2
+#modelo fijo
+
+fit_lvl2_fixed <- brm(
+  y | se(se_y) ~ 0 + level2,
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl2_random <- brm(
+  y | se(se_y) ~ 0 + level2 + (1 | studyID),
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl2_fixed)
+loo_random <- loo(fit_lvl2_random)
+
+loo_compare(loo_fixed, loo_random)
+
+#NIVEL 3
+#modelo fijo
+
+fit_lvl3_fixed <- brm(
+  y | se(se_y) ~ 0 + level3,
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+#modelo aleatorio
+fit_lvl3_random <- brm(
+  y | se(se_y) ~ 0 + level3 + (1 | studyID),
+  data = stiffness,
+  control = list(adapt_delta = 0.99),
+  iter = 4000, warmup = 1000
+)
+
+
+loo_fixed  <- loo(fit_lvl3_fixed)
+loo_random <- loo(fit_lvl3_random)
+
+loo_compare(loo_fixed, loo_random)
+
+```
+
